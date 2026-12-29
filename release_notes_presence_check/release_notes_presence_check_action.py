@@ -23,12 +23,11 @@ import os
 import re
 
 from release_notes_presence_check.github_repository import GitHubRepository
-from release_notes_presence_check.utils.gh_action import set_action_failed, get_action_input
+from release_notes_presence_check.utils.gh_action import get_action_input, set_action_failed
 
 logger = logging.getLogger(__name__)
 
 
-# pylint: disable=too-few-public-methods
 class ReleaseNotesPresenceCheckAction:
     """
     Class to handle the Release Notes Presence Check action.
@@ -43,7 +42,8 @@ class ReleaseNotesPresenceCheckAction:
         self.github_token: str = get_action_input("GITHUB_TOKEN", "")
         self.location: str = get_action_input("LOCATION", "body")
         self.title: str = get_action_input("TITLE", "[Rr]elease [Nn]otes:")
-        self.skip_labels: list[str] = get_action_input("SKIP_LABELS", default="").split(",")
+        raw_skip_labels_input: str = get_action_input("SKIP_LABELS", default="")
+        self.skip_labels: list[str] = [label.strip() for label in raw_skip_labels_input.split(",") if label.strip()]
         raw_placeholder_input: str = get_action_input("SKIP_PLACEHOLDERS", default="")
         self.skip_placeholders: set[str] = {p for p in (item.strip() for item in raw_placeholder_input.split(",")) if p}
 
@@ -71,7 +71,15 @@ class ReleaseNotesPresenceCheckAction:
                 return True, f"Skipping release notes check because '{label}' label is present."
 
         # check release notes presence in defined location
-        pr_body = pr_data.get("body", "")
+        return self.__check_pr_body(pr_data.get("body", ""))
+
+    def __check_pr_body(self, pr_body: str) -> tuple[bool, str]:
+        """
+        Check that the pull request body contains the release notes title followed by a bullet list.
+
+        @param pr_body: The pull request body.
+        @return: tuple[bool, str] - A tuple containing the status and message.
+        """
         if len(pr_body.strip()) == 0:
             return False, "Error: Pull request description is empty."
 
@@ -134,13 +142,10 @@ class ReleaseNotesPresenceCheckAction:
             logger.error("Failure: GITHUB_REPOSITORY is not set correctly.")
             error_detected = True
 
-        if value.count("/") != 1:
+        # expected format is "owner/repo": exactly one slash and both parts non-empty
+        if value.count("/") != 1 or not all(value.split("/")):
             logger.error("Failure: GITHUB_REPOSITORY is not in the correct format.")
             error_detected = True
-        else:
-            if len(value.split("/")[0]) == 0 or len(value.split("/")[1]) == 0:
-                logger.error("Failure: GITHUB_REPOSITORY is not in the correct format.")
-                error_detected = True
 
         if len(self.location) == 0:
             logger.error("Failure: LOCATION is not set correctly.")
